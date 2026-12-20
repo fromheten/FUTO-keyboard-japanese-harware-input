@@ -376,6 +376,13 @@ class JapaneseIME(val helper: IMEHelper) : IMEInterface {
     lateinit var executor: SessionExecutor
 
     var layoutHint: String? = null
+
+    /**
+     * Input mode of a JIS hardware keyboard: true for kana input, false for
+     * alphanumeric input, null while the on-screen keyboard is in use.
+     */
+    private var hardwareKanaInput: Boolean? = null
+
     var configId: KeyboardId? = null
     var configSpec: Keyboard.KeyboardSpecification? = null
 
@@ -386,6 +393,8 @@ class JapaneseIME(val helper: IMEHelper) : IMEInterface {
         configId = id
 
         val keyboardSpecification = when {
+            hardwareKanaInput == true -> Keyboard.KeyboardSpecification.HARDWARE_QWERTY_KANA
+
             id?.mElement?.kind == KeyboardLayoutKind.Symbols ||
                     id?.mElement?.kind == KeyboardLayoutKind.Number ||
                     id?.mElement?.kind == KeyboardLayoutKind.NumberBasic ||
@@ -428,6 +437,11 @@ class JapaneseIME(val helper: IMEHelper) : IMEInterface {
             }
             useKanaModifierInsensitiveConversion = true
             useTypingCorrection = true
+
+            preeditMethod = when (hardwareKanaInput) {
+                true -> ProtoConfig.Config.PreeditMethod.KANA
+                else -> ProtoConfig.Config.PreeditMethod.ROMAN
+            }
 
             yenSignCharacter = ProtoConfig.Config.YenSignCharacter.YEN_SIGN
 
@@ -1069,7 +1083,10 @@ class JapaneseIME(val helper: IMEHelper) : IMEInterface {
         when (event.eventType) {
             Event.EVENT_TYPE_INPUT_KEYPRESS,
             Event.EVENT_TYPE_INPUT_KEYPRESS_RESUMED -> {
-                if((helper.keyboardSwitcher.keyboard?.mId != configId)
+                if(hardwareKanaInput != null && event.mX != Constants.EXTERNAL_KEYBOARD_COORDINATE) {
+                    hardwareKanaInput = null
+                    updateConfig(false)
+                } else if((helper.keyboardSwitcher.keyboard?.mId != configId)
                             && (getCurrentConfigSpec() != configSpec))
                 {
                     updateConfig(false)
@@ -1157,6 +1174,73 @@ class JapaneseIME(val helper: IMEHelper) : IMEInterface {
                 if(BuildConfig.DEBUG) Log.e(TAG, "Unhandled event type ${event.eventType}: $event")
             }
         }
+    }
+
+    override fun onHardwareKeyDown(keyEvent: KeyEvent): Boolean {
+        if (keyEvent.isCtrlPressed || keyEvent.isAltPressed || keyEvent.isMetaPressed) return false
+
+        val keyCode = keyEvent.keyCode
+        when (keyCode) {
+            in jisAlphanumericModeKeys -> {
+                setHardwareKanaInput(false)
+                return true
+            }
+            in jisKanaModeKeys -> {
+                setHardwareKanaInput(true)
+                return true
+            }
+        }
+
+        if (hardwareKanaInput == null && keyEvent.isPrintingKey) setHardwareKanaInput(true)
+
+        // In alphanumeric mode the keys go to the app unchanged.
+        if (hardwareKanaInput != true) return false
+
+        val kanaKey = jisKanaKeys[keyCode]
+        val mozcEvent = when {
+            kanaKey != null -> {
+                val kana = if (keyEvent.isShiftPressed) kanaKey.shifted else kanaKey.unshifted
+                val character = keyEvent.unicodeChar.takeIf { it > 0 } ?: kana.codePointAt(0)
+                ProtoCommands.KeyEvent.newBuilder()
+                    .setKeyCode(character)
+                    .setKeyString(kana)
+                    .build()
+            }
+
+            // Without a composition these keys act on the app's text as usual.
+            !hasPreedit && !evalPending.get() -> null
+
+            else -> when (keyCode) {
+                KeyEvent.KEYCODE_SPACE -> KeycodeConverter.SPECIALKEY_SPACE
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER -> KeycodeConverter.SPECIALKEY_VIRTUAL_ENTER
+                KeyEvent.KEYCODE_DEL -> KeycodeConverter.SPECIALKEY_BACKSPACE
+                KeyEvent.KEYCODE_ESCAPE -> KeycodeConverter.SPECIALKEY_ESCAPE
+                KeyEvent.KEYCODE_DPAD_LEFT -> KeycodeConverter.SPECIALKEY_VIRTUAL_LEFT
+                KeyEvent.KEYCODE_DPAD_RIGHT -> KeycodeConverter.SPECIALKEY_VIRTUAL_RIGHT
+                KeyEvent.KEYCODE_DPAD_UP -> KeycodeConverter.SPECIALKEY_UP
+                KeyEvent.KEYCODE_DPAD_DOWN -> KeycodeConverter.SPECIALKEY_DOWN
+                else -> null
+            }
+        } ?: return false
+
+        helper.requestCursorUpdate()
+        evalPending.set(true)
+        executor.sendKey(
+            mozcEvent,
+            KeycodeConverter.getKeyEventInterface(keyEvent),
+            emptyList(),
+            evaluationCallback
+        )
+        return true
+    }
+
+    private fun setHardwareKanaInput(kanaInput: Boolean) {
+        if (hardwareKanaInput == kanaInput) return
+        resetContextAndCommitText()
+        setNeutralSuggestionStrip()
+        hardwareKanaInput = kanaInput
+        updateConfig(false)
     }
 
     override fun onStartBatchInput() {

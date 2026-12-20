@@ -902,6 +902,9 @@ public class LatinIMELegacy implements KeyboardActionListener,
                     mInputMethodService.getApplicationContext().getResources());
         }
         mEmojiAltPhysicalKeyDetector.onKeyDown(keyEvent);
+        if (mImeManager.getActiveIME(mSettings.getCurrent()).onHardwareKeyDown(keyEvent)) {
+            return true;
+        }
         if (!ProductionFlags.IS_HARDWARE_KEYBOARD_SUPPORTED) {
             return false;
         }

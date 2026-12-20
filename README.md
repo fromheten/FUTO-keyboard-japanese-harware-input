@@ -1,5 +1,12 @@
 # FUTO Keyboard
 
+> **Unofficial personal fork.** This is not an official FUTO release and is not
+> supported by FUTO. It adds kana input (かな入力, JIS X 6002) for JIS hardware
+> keyboards to the Japanese input method, and installs as a separate app
+> (`org.futo.inputmethod.latin.jiskana`). The official project is at
+> [https://github.com/futo-org/android-keyboard](https://github.com/futo-org/android-keyboard).
+> The license below applies unchanged.
+
 The goal is to make a good modern keyboard that stays offline and doesn't spy on you. This keyboard is a fork of [LatinIME, The Android Open-Source Keyboard](https://android.googlesource.com/platform/packages/inputmethods/LatinIME), with significant changes made to it.
 
 Check out the [FUTO Keyboard website](https://keyboard.futo.tech/) for downloads and more information.

@@ -1,5 +1,6 @@
 package org.futo.inputmethod.engine
 
+import android.view.KeyEvent
 import androidx.compose.runtime.MutableState
 import org.futo.inputmethod.annotations.UsedForTesting
 import org.futo.inputmethod.event.Event
@@ -43,6 +44,13 @@ interface IMEInterface {
 
     // Input
     fun onEvent(event: Event)
+
+    /**
+     * Called with each key pressed on a hardware keyboard, before it is
+     * decoded into an [Event].
+     * @return true if the key has been consumed, false to decode it as usual.
+     */
+    fun onHardwareKeyDown(keyEvent: KeyEvent): Boolean = false
 
 
     /**
