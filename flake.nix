@@ -48,6 +48,8 @@
           default = pkgs.mkShell {
             packages = [
               pkgs.jdk21
+              # build.gradle's updateLocales task runs a Python script before every build.
+              pkgs.python3
               androidSdk
             ];
             JAVA_HOME = pkgs.jdk21.home;

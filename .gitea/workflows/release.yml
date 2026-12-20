@@ -1,0 +1,89 @@
+# Builds a signed arm64 release APK on every push to jis-kana-hw and
+# publishes it as the Gitea release v<commit count>, which Obtainium follows.
+#
+# Repository secrets:
+#   RELEASE_KEYSTORE_BASE64    the PKCS12 keystore, base64-encoded
+#   RELEASE_KEYSTORE_PASSWORD  its password (also the key's password)
+name: Release
+
+on:
+  push:
+    branches:
+      - jis-kana-hw
+
+jobs:
+  release:
+    runs-on: native
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The commit count is the versionCode and the release tag.
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Write signing configuration
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > key.jks
+          {
+            echo "storeFile=key.jks"
+            echo "storePassword=$RELEASE_KEYSTORE_PASSWORD"
+            echo "keyAlias=release"
+            echo "keyPassword=$RELEASE_KEYSTORE_PASSWORD"
+          } > keystore.properties
+
+      - name: Build
+        run: |
+          export VERSION_CODE="$(git rev-list --first-parent --count HEAD)"
+          # Upstream tags only, so the release tags don't become the base.
+          export VERSION_NAME="$(git describe --tags --exclude 'v*')"
+          export BRANCH_NAME=jis-kana-hw
+          nix develop -c ./gradlew --no-daemon assembleStableRelease \
+            -Pandroid.injected.build.abi=arm64-v8a
+
+      - name: Publish release
+        env:
+          TOKEN: ${{ secrets.GITEA_TOKEN }}
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          jq() { nix run nixpkgs#jq -- "$@"; }
+          apk="$(find build -path '*/stable/release/*.apk' | head -n 1)"
+          test -n "$apk"
+          tag="v$(git rev-list --first-parent --count HEAD)"
+          asset=futo-keyboard-jiskana.apk
+          authorization="Authorization: token $TOKEN"
+
+          # Reuse the release on a re-run instead of failing with 409.
+          release="$(curl --silent --show-error --header "$authorization" \
+            "$API/releases/tags/$tag")"
+          release_id="$(printf '%s' "$release" | jq --raw-output '.id // empty')"
+          if [ -z "$release_id" ]; then
+            release_id="$(
+              curl --fail --silent --show-error \
+                --header "$authorization" \
+                --header 'Content-Type: application/json' \
+                --data "{\"tag_name\": \"$tag\", \"name\": \"$tag\",
+                         \"target_commitish\": \"$COMMIT\"}" \
+                "$API/releases" \
+              | jq --raw-output .id
+            )"
+          elif printf '%s' "$release" \
+              | jq --exit-status --arg name "$asset" \
+                  '.assets // [] | any(.name == $name)' > /dev/null; then
+            echo "$tag already has $asset"
+            exit 0
+          fi
+
+          curl --fail --silent --show-error \
+            --header "$authorization" \
+            --form "attachment=@$apk;filename=$asset" \
+            "$API/releases/$release_id/assets"
+
+      - name: Remove signing key from the workspace
+        if: always()
+        run: shred --remove --force key.jks keystore.properties || true
