@@ -1,0 +1,85 @@
+# Builds a signed arm64 release APK on every push to jis-kana-hw and
+# publishes it as the GitHub release v<commit count>, which Obtainium follows.
+# The same build as .gitea/workflows/release.yml, which Gitea runs instead of
+# this file.
+#
+# Repository secrets, the same as on Gitea so that both sign with one key:
+#   RELEASE_KEYSTORE_BASE64    the PKCS12 keystore, base64-encoded
+#   RELEASE_KEYSTORE_PASSWORD  its password (also the key's password)
+name: Release
+
+on:
+  push:
+    branches:
+      - jis-kana-hw
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # The Android SDK and NDK from the flake need more room than the runner
+      # has free, so remove preinstalled toolchains this build doesn't use.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
+      - uses: actions/checkout@v4
+        with:
+          # The commit count is the versionCode and the release tag.
+          fetch-depth: 0
+          submodules: recursive
+
+      - uses: cachix/install-nix-action@v31
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Write signing configuration
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > key.jks
+          {
+            echo "storeFile=key.jks"
+            echo "storePassword=$RELEASE_KEYSTORE_PASSWORD"
+            echo "keyAlias=release"
+            echo "keyPassword=$RELEASE_KEYSTORE_PASSWORD"
+          } > keystore.properties
+
+      - name: Build
+        run: |
+          export VERSION_CODE="$(git rev-list --first-parent --count HEAD)"
+          # Upstream tags only, so the release tags don't become the base. If
+          # the upstream tags weren't pushed here, fall back to the commit.
+          export VERSION_NAME="$(git describe --tags --exclude 'v*' \
+            || git rev-parse --short HEAD)"
+          export BRANCH_NAME=jis-kana-hw
+          nix develop -c ./gradlew --no-daemon assembleStableRelease \
+            -PabiFilters=arm64-v8a
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          apk="$(find build -path '*/stable/release/*.apk' | head -n 1)"
+          test -n "$apk"
+          tag="v$(git rev-list --first-parent --count HEAD)"
+          asset=futo-keyboard-jiskana.apk
+          cp "$apk" "$asset"
+
+          # Reuse the release on a re-run instead of failing.
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" "$asset" --clobber
+          else
+            gh release create "$tag" "$asset" \
+              --target "$COMMIT" --title "$tag" --notes "Built from $COMMIT."
+          fi
+
+      - name: Remove signing key from the workspace
+        if: always()
+        run: shred --remove --force key.jks keystore.properties || true
