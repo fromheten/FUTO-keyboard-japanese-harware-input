@@ -93,6 +93,12 @@ object JapaneseIMESettings {
         false
     )
 
+    /** Kana input (かな入力) on a hardware keyboard, rather than romaji input. */
+    val HardwareKanaInput = SettingsKey(
+        booleanPreferencesKey("ime_ja_hardware_kana_input"),
+        true
+    )
+
     val menu = UserSettingsMenu(
         title = R.string.japanese_settings_title,
         navPath = "ime/ja", registerNavPath = true,
@@ -107,6 +113,12 @@ object JapaneseIMESettings {
                 title = R.string.japanese_settings_toggle_halfwidth_space,
                 subtitle = R.string.japanese_settings_toggle_halfwidth_space_subtitle,
                 setting = HalfWidthSpace
+            ),
+
+            userSettingToggleDataStore(
+                title = R.string.japanese_settings_toggle_hardware_kana_input,
+                subtitle = R.string.japanese_settings_toggle_hardware_kana_input_subtitle,
+                setting = HardwareKanaInput
             )
         )
     )
@@ -378,10 +390,16 @@ class JapaneseIME(val helper: IMEHelper) : IMEInterface {
     var layoutHint: String? = null
 
     /**
-     * Input mode of a JIS hardware keyboard: true for kana input, false for
+     * Input mode of a hardware keyboard: true for Japanese input, false for
      * alphanumeric input, null while the on-screen keyboard is in use.
      */
-    private var hardwareKanaInput: Boolean? = null
+    private var hardwareJapaneseInput: Boolean? = null
+
+    /**
+     * Whether Japanese input on a hardware keyboard is kana input rather than
+     * romaji input, as last given to Mozc's config.
+     */
+    private var hardwareKanaLayout = true
 
     var configId: KeyboardId? = null
     var configSpec: Keyboard.KeyboardSpecification? = null
@@ -393,7 +411,7 @@ class JapaneseIME(val helper: IMEHelper) : IMEInterface {
         configId = id
 
         val keyboardSpecification = when {
-            hardwareKanaInput == true -> Keyboard.KeyboardSpecification.HARDWARE_QWERTY_KANA
+            hardwareJapaneseInput == true -> Keyboard.KeyboardSpecification.HARDWARE_QWERTY_KANA
 
             id?.mElement?.kind == KeyboardLayoutKind.Symbols ||
                     id?.mElement?.kind == KeyboardLayoutKind.Number ||
@@ -438,8 +456,9 @@ class JapaneseIME(val helper: IMEHelper) : IMEInterface {
             useKanaModifierInsensitiveConversion = true
             useTypingCorrection = true
 
-            preeditMethod = when (hardwareKanaInput) {
-                true -> ProtoConfig.Config.PreeditMethod.KANA
+            hardwareKanaLayout = helper.context.getSetting(JapaneseIMESettings.HardwareKanaInput)
+            preeditMethod = when {
+                hardwareJapaneseInput == true && hardwareKanaLayout -> ProtoConfig.Config.PreeditMethod.KANA
                 else -> ProtoConfig.Config.PreeditMethod.ROMAN
             }
 
@@ -1083,8 +1102,8 @@ class JapaneseIME(val helper: IMEHelper) : IMEInterface {
         when (event.eventType) {
             Event.EVENT_TYPE_INPUT_KEYPRESS,
             Event.EVENT_TYPE_INPUT_KEYPRESS_RESUMED -> {
-                if(hardwareKanaInput != null && event.mX != Constants.EXTERNAL_KEYBOARD_COORDINATE) {
-                    hardwareKanaInput = null
+                if(hardwareJapaneseInput != null && event.mX != Constants.EXTERNAL_KEYBOARD_COORDINATE) {
+                    hardwareJapaneseInput = null
                     updateConfig(false)
                 } else if((helper.keyboardSwitcher.keyboard?.mId != configId)
                             && (getCurrentConfigSpec() != configSpec))
@@ -1182,22 +1201,40 @@ class JapaneseIME(val helper: IMEHelper) : IMEInterface {
         val keyCode = keyEvent.keyCode
         when (keyCode) {
             in jisAlphanumericModeKeys -> {
-                setHardwareKanaInput(false)
+                setHardwareJapaneseInput(false)
                 return true
             }
             in jisKanaModeKeys -> {
-                setHardwareKanaInput(true)
+                setHardwareJapaneseInput(true)
                 return true
             }
         }
 
-        if (hardwareKanaInput == null && keyEvent.isPrintingKey) setHardwareKanaInput(true)
+        if (hardwareJapaneseInput == null && keyEvent.isPrintingKey) setHardwareJapaneseInput(true)
 
         // In alphanumeric mode the keys go to the app unchanged.
-        if (hardwareKanaInput != true) return false
+        if (hardwareJapaneseInput != true) return false
 
-        val kanaKey = jisKanaKeys[keyCode]
+        // The setting may have changed since the config was last updated.
+        if (helper.context.getSetting(JapaneseIMESettings.HardwareKanaInput) != hardwareKanaLayout) {
+            resetContextAndCommitText()
+            setNeutralSuggestionStrip()
+            updateConfig(false)
+        }
+
+        val kanaKey = jisKanaKeys[keyCode].takeIf { hardwareKanaLayout }
+        // In romaji input Mozc composes kana from the characters typed, as
+        // given by the keyboard layout the system has chosen.
+        val romajiCharacter = keyEvent.unicodeChar.takeIf {
+            !hardwareKanaLayout && keyEvent.isPrintingKey && keyCode != KeyEvent.KEYCODE_SPACE &&
+                    it > 0 && (it and KeyCharacterMap.COMBINING_ACCENT) == 0
+        }
         val mozcEvent = when {
+            romajiCharacter != null ->
+                ProtoCommands.KeyEvent.newBuilder()
+                    .setKeyCode(romajiCharacter)
+                    .build()
+
             kanaKey != null -> {
                 val kana = if (keyEvent.isShiftPressed) kanaKey.shifted else kanaKey.unshifted
                 val character = keyEvent.unicodeChar.takeIf { it > 0 } ?: kana.codePointAt(0)
@@ -1235,11 +1272,11 @@ class JapaneseIME(val helper: IMEHelper) : IMEInterface {
         return true
     }
 
-    private fun setHardwareKanaInput(kanaInput: Boolean) {
-        if (hardwareKanaInput == kanaInput) return
+    private fun setHardwareJapaneseInput(japaneseInput: Boolean) {
+        if (hardwareJapaneseInput == japaneseInput) return
         resetContextAndCommitText()
         setNeutralSuggestionStrip()
-        hardwareKanaInput = kanaInput
+        hardwareJapaneseInput = japaneseInput
         updateConfig(false)
     }
 

@@ -675,6 +675,8 @@
     <string name="japanese_settings_toggle_flick_only_subtitle">Disables cycling between vowels on repeated key presses (Keitai input)</string>
     <string name="japanese_settings_toggle_halfwidth_space">Use half-width space</string>
     <string name="japanese_settings_toggle_halfwidth_space_subtitle">Always use half-width space</string>
+    <string name="japanese_settings_toggle_hardware_kana_input">Kana input on hardware keyboard</string>
+    <string name="japanese_settings_toggle_hardware_kana_input_subtitle">Type the kana printed on the keys of a JIS keyboard. When off, type romaji, such as ji for じ</string>
 
     <!-- Advanced parameters, these are only really relevant for English -->
     <string name="prediction_settings_transformer_advanced_params">Advanced Parameters</string>

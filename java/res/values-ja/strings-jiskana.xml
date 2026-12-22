@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings added by this fork, kept out of the translations submodule. -->
+<resources>
+    <string name="japanese_settings_toggle_hardware_kana_input">ハードウェアキーボードでかな入力</string>
+    <string name="japanese_settings_toggle_hardware_kana_input_subtitle">JIS キーボードのキーに印字されたかなで入力します。オフにするとローマ字で入力します（例：ji → じ）</string>
+</resources>
