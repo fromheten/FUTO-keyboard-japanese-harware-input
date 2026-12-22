@@ -43,7 +43,7 @@ jobs:
           export VERSION_NAME="$(git describe --tags --exclude 'v*')"
           export BRANCH_NAME=jis-kana-hw
           nix develop -c ./gradlew --no-daemon assembleStableRelease \
-            -Pandroid.injected.build.abi=arm64-v8a
+            -PabiFilters=arm64-v8a
 
       - name: Publish release
         env:

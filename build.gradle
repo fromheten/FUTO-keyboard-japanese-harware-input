@@ -205,6 +205,15 @@ android {
         testApplicationId 'org.futo.inputmethod.latin.tests'
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = false
+
+        // -PabiFilters=arm64-v8a builds only those ABIs. Don't use
+        // android.injected.build.abi for that: it marks the APK testOnly,
+        // which the package installer refuses.
+        if (project.hasProperty('abiFilters')) {
+            ndk {
+                abiFilters(*project.property('abiFilters').split(','))
+            }
+        }
     }
 
     bundle {
