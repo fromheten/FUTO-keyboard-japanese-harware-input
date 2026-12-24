@@ -207,6 +207,8 @@ fun DeveloperScreen(navController: NavHostController = rememberNavController()) 
 
         CrashLoggingApplication.CopyLogsOption()
 
+        CopyCrashHistoryOption()
+
         SettingToggleDataStore(title = "Disable all update reminders", setting = DISABLE_UPDATE_REMINDER)
         
         SettingToggleDataStore(

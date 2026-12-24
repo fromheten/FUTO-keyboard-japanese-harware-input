@@ -271,6 +271,14 @@ class SwipeDecoderDictionary(val context: Context, val locale: Locale) : Diction
             CodenameParseJson.decodeFromString<ModelMetadata>(content).codename
 
         private val createdFiles = mutableSetOf<String>()
+
+        private const val LFS_POINTER_PREFIX = "version https://git-lfs.github.com/spec/"
+        private fun isLfsPointer(file: File): Boolean {
+            if(file.length() > 1024) return false
+            val head = ByteArray(LFS_POINTER_PREFIX.length)
+            val read = file.inputStream().use { it.read(head) }
+            return read == head.size && String(head, Charsets.UTF_8) == LFS_POINTER_PREFIX
+        }
         fun getFilePath(context: Context, assetName: String): String {
             if(assetName.isEmpty()) return ""
 
@@ -288,6 +296,14 @@ class SwipeDecoderDictionary(val context: Context, val locale: Locale) : Diction
                 modelFile.outputStream().use { outputStream ->
                     inputStream.copyTo(outputStream)
                 }
+            }
+
+            if(assetName.endsWith(".pte") && isLfsPointer(modelFile)) {
+                modelFile.delete()
+                throw IllegalStateException(
+                    "Swipe model asset $assetName is a Git LFS pointer, not a model. " +
+                    "This APK was built without running `git lfs pull` in java/assets/futo-swipe."
+                )
             }
 
             createdFiles.add(assetName)
@@ -327,19 +343,32 @@ class SwipeDecoderDictionary(val context: Context, val locale: Locale) : Diction
         const val highestBeam = 300
     }
 
-    private fun getOrInitDecoder(): SwipeDecoder = decoder ?: run {
-        val swipeModelPath = getFilePath(context, SWIPE_MODEL)
+    // Set when the decoder could not be created (for example a broken model
+    // asset). The swipe model then stays off and the legacy decoder is used.
+    private var decoderInitFailed = false
 
-        val decoder = SwipeDecoder(
-            encoderPath = swipeModelPath,
-            beamWidth = BeamValues.highestBeam,
-            useExpansion = false, // ITrie contains expanded entries already
-        )
+    private fun getOrInitDecoder(): SwipeDecoder? = decoder ?: run {
+        if(decoderInitFailed) return null
 
-        this.decoder = decoder
-        applyPendingLayoutInfo()
+        try {
+            val swipeModelPath = getFilePath(context, SWIPE_MODEL)
 
-        return decoder
+            val decoder = SwipeDecoder(
+                encoderPath = swipeModelPath,
+                beamWidth = BeamValues.highestBeam,
+                useExpansion = false, // ITrie contains expanded entries already
+            )
+
+            this.decoder = decoder
+            applyPendingLayoutInfo()
+
+            return decoder
+        } catch(e: Exception) {
+            Log.e("SwipeDecoderDictionary", "Could not initialize swipe decoder, falling back to legacy swipe", e)
+            this.decoder = null
+            decoderInitFailed = true
+            return null
+        }
     }
 
     override fun getNextValidCodePoints(composedData: ComposedData?): ArrayList<Int> {
@@ -352,7 +381,7 @@ class SwipeDecoderDictionary(val context: Context, val locale: Locale) : Diction
     ): ArrayList<SuggestedWords.SuggestedWordInfo>? {
         if(true) return null
 
-        val decoder = getOrInitDecoder()
+        val decoder = getOrInitDecoder() ?: return null
         val wordsContext = ngramContext?.fullContext?.split(' ')?.takeLast(10) ?: emptyList()
         decoder.setContext(wordsContext)
 
@@ -446,7 +475,7 @@ class SwipeDecoderDictionary(val context: Context, val locale: Locale) : Diction
             ?.takeLast(10)
             ?: emptyList()
 
-        val decoder = getOrInitDecoder()
+        val decoder = getOrInitDecoder() ?: return null
         decoder.setContext(wordsContext)
         appliedTrieWeights = trieWeights
 
