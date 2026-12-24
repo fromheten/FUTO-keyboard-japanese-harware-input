@@ -50,6 +50,8 @@
               pkgs.jdk21
               # build.gradle's updateLocales task runs a Python script before every build.
               pkgs.python3
+              # The swipe models in java/assets/futo-swipe are LFS objects.
+              pkgs.git-lfs
               androidSdk
             ];
             JAVA_HOME = pkgs.jdk21.home;

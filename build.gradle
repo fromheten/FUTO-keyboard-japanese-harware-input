@@ -181,6 +181,29 @@ tasks.register('updateContributors') {
 
 preBuild.dependsOn updateLocales
 
+// The swipe models in java/assets/futo-swipe are stored with Git LFS. Without
+// `git lfs pull` in that submodule they are only pointer files, and an APK
+// built with them crashes the keyboard as soon as you swipe.
+tasks.register('checkLfsAssets') {
+    def assetsDir = file('java/assets')
+    inputs.dir assetsDir
+    doLast {
+        def pointers = fileTree(assetsDir).filter { f ->
+            f.length() < 1024 && f.withInputStream { s ->
+                new String(s.readNBytes(40), 'UTF-8').startsWith('version https://git-lfs.github.com/spec/')
+            }
+        }.files
+        if (!pointers.isEmpty()) {
+            throw new GradleException(
+                    "These assets are Git LFS pointers, not the real files:\n  " +
+                    pointers.collect { assetsDir.toPath().relativize(it.toPath()) }.join('\n  ') +
+                    "\nRun: git submodule foreach --recursive git lfs pull")
+        }
+    }
+}
+
+preBuild.dependsOn checkLfsAssets
+
 android {
     namespace 'org.futo.inputmethod.latin'
 

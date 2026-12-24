@@ -23,6 +23,13 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
+      # The swipe models in the futo-swipe submodule are LFS objects. Without
+      # them the APK ships pointer files and swiping crashes the keyboard.
+      - name: Fetch Git LFS objects
+        run: |
+          nix develop -c git submodule foreach --recursive \
+            'git lfs install --local && git lfs pull'
+
       - name: Write signing configuration
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
