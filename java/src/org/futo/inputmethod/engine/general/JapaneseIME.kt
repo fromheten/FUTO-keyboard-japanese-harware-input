@@ -379,6 +379,15 @@ fun refreshMozcDictionaries(context: Context, executor: SessionExecutor) {
     }
 }
 
+// Tab goes to the next candidate, Shift+Tab to the previous one.
+private val MOZC_KEY_TAB: ProtoCommands.KeyEvent = ProtoCommands.KeyEvent.newBuilder()
+    .setSpecialKey(ProtoCommands.KeyEvent.SpecialKey.TAB)
+    .build()
+private val MOZC_KEY_SHIFT_TAB: ProtoCommands.KeyEvent = ProtoCommands.KeyEvent.newBuilder()
+    .setSpecialKey(ProtoCommands.KeyEvent.SpecialKey.TAB)
+    .addModifierKeys(ProtoCommands.KeyEvent.ModifierKey.SHIFT)
+    .build()
+
 private const val SUGGESTION_ID_INVERSION = 10000
 private const val TAG = "JapaneseIME"
 class JapaneseIME(val helper: IMEHelper) : IMEInterface {
@@ -1249,6 +1258,8 @@ class JapaneseIME(val helper: IMEHelper) : IMEInterface {
 
             else -> when (keyCode) {
                 KeyEvent.KEYCODE_SPACE -> KeycodeConverter.SPECIALKEY_SPACE
+                KeyEvent.KEYCODE_TAB ->
+                    if (keyEvent.isShiftPressed) MOZC_KEY_SHIFT_TAB else MOZC_KEY_TAB
                 KeyEvent.KEYCODE_ENTER,
                 KeyEvent.KEYCODE_NUMPAD_ENTER -> KeycodeConverter.SPECIALKEY_VIRTUAL_ENTER
                 KeyEvent.KEYCODE_DEL -> KeycodeConverter.SPECIALKEY_BACKSPACE
