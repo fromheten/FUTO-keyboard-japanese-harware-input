@@ -1205,6 +1205,11 @@ class JapaneseIME(val helper: IMEHelper) : IMEInterface {
     }
 
     override fun onHardwareKeyDown(keyEvent: KeyEvent): Boolean {
+        // Without a text field, such as on a launcher's home screen, or in one that
+        // asks for raw key events, the keys belong to the app.
+        val inputType = helper.getCurrentEditorInfo()?.inputType ?: InputType.TYPE_NULL
+        if (inputType == InputType.TYPE_NULL || helper.getCurrentInputConnection() == null) return false
+
         if (keyEvent.isCtrlPressed || keyEvent.isAltPressed || keyEvent.isMetaPressed) return false
 
         val keyCode = keyEvent.keyCode
